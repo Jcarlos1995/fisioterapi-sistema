@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { UserSquare2, Plus, Trash2, Mail, Phone, Pencil, ShieldCheck, Users, WifiOff } from 'lucide-react';
+import { UserSquare2, Plus, Trash2, Mail, Phone, Pencil, ShieldCheck, Users, WifiOff, KeyRound } from 'lucide-react';
 import { SkeletonHeader, SkeletonProfessionalCards } from '../../shared/components/SkeletonLoader';
 import { Professional, UserPermissions, DEFAULT_PERMISSIONS, ModulePermissions } from '../../types';
 import { useAuth } from '../../context/AuthContext';
@@ -10,6 +10,7 @@ import {
   subscribeToProfessionals, createProfessional, updateProfessional,
   deleteProfessional, fetchActiveUsers, setUserActive, setUserRole,
 } from './professionalsService';
+import { passwordResetErrorMessage, sendPasswordReset } from '../auth/passwordReset';
 
 interface UserRoleDoc {
   uid:    string;
@@ -66,11 +67,14 @@ const ProfessionalsManager: React.FC = () => {
   const [isUsersModalOpen, setIsUsersModalOpen] = useState(false);
   const [activeUsers, setActiveUsers] = useState<UserRoleDoc[]>([]);
   const [togglingUid, setTogglingUid] = useState<string | null>(null);
+  const [resetTarget, setResetTarget] = useState<UserRoleDoc | null>(null);
+  const [resettingUid, setResettingUid] = useState<string | null>(null);
 
   const closeModal      = () => { setIsModalOpen(false); setEditingId(null); setNewProf(EMPTY_FORM); setFormPerms(DEFAULT_PERMISSIONS); };
   const closeUsersModal = () => setIsUsersModalOpen(false);
 
-  useEscKey(closeUsersModal, isUsersModalOpen);
+  useEscKey(closeUsersModal, isUsersModalOpen && !resetTarget);
+  useEscKey(() => setResetTarget(null), !!resetTarget);
   useEscKey(closeModal, isModalOpen && !isUsersModalOpen);
 
   useEffect(() => {
@@ -150,6 +154,23 @@ const ProfessionalsManager: React.FC = () => {
       showToast(!currentActive ? 'Usuario activado' : 'Usuario desactivado');
     } finally {
       setTogglingUid(null);
+    }
+  };
+
+  /** Envía el correo para que el usuario elija una contraseña nueva (solo TI). */
+  const confirmPasswordReset = async () => {
+    if (!resetTarget || !isTI) return;
+    const { uid, email } = resetTarget;
+    setResetTarget(null);
+    setResettingUid(uid);
+    try {
+      await sendPasswordReset(email);
+      showToast(`Correo solicitado para ${email}`);
+    } catch (error) {
+      console.error('Error al restablecer contraseña:', error);
+      showToast(passwordResetErrorMessage(error), 'error');
+    } finally {
+      setResettingUid(null);
     }
   };
 
@@ -368,7 +389,7 @@ const ProfessionalsManager: React.FC = () => {
       {/* ── Modal Usuarios Activos ──────────────────────────── */}
       {isUsersModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl flex flex-col max-h-[85vh]">
+          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[85vh]">
 
             {/* Header */}
             <div className="px-6 pt-6 pb-4 border-b border-slate-100 flex items-center justify-between shrink-0">
@@ -444,6 +465,21 @@ const ProfessionalsManager: React.FC = () => {
                       )}
                     </div>
 
+                    {/* Restablecer contraseña */}
+                    <button
+                      type="button"
+                      onClick={() => setResetTarget(u)}
+                      disabled={resettingUid !== null}
+                      title="Restablecer contraseña"
+                      aria-label={`Restablecer contraseña de ${u.email}`}
+                      className="shrink-0 inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:border-blue-300 hover:text-blue-700 hover:bg-blue-50 transition-colors disabled:opacity-50"
+                    >
+                      <KeyRound size={15} />
+                      <span className="hidden sm:inline">
+                        {resettingUid === u.uid ? 'Enviando…' : 'Restablecer contraseña'}
+                      </span>
+                    </button>
+
                     {/* Toggle */}
                     <button
                       type="button"
@@ -476,6 +512,16 @@ const ProfessionalsManager: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+      {/* Va después del modal de usuarios para mostrarse encima */}
+      {resetTarget && (
+        <ConfirmModal
+          message={`Se enviará un correo a ${resetTarget.email} con un enlace para elegir una contraseña nueva. La actual seguirá funcionando hasta que la cambie.`}
+          confirmLabel="Enviar correo"
+          tone="primary"
+          onConfirm={confirmPasswordReset}
+          onCancel={() => setResetTarget(null)}
+        />
       )}
       </>}
     </div>
