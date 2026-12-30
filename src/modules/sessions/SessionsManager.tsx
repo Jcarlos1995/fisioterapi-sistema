@@ -212,8 +212,10 @@ const SessionsManager: React.FC = () => {
       if (shouldAutoCreateSale(currentStatus, newStatus)) {
         const alreadyHasSale = await checkSaleExists(session.id);
         if (!alreadyHasSale) {
-          await createAutoSale({ session, patients, servicePrices, user, staffName });
-          showToast('Venta registrada automáticamente en Área Reservada.');
+          const result = await createAutoSale({ session, patients, servicePrices, user, staffName });
+          showToast(result === 'pack'
+            ? 'Sesión descontada del pack del paciente.'
+            : 'Cobro registrado automáticamente en Caja.');
         }
       }
 
@@ -234,7 +236,7 @@ const SessionsManager: React.FC = () => {
     try {
       const patientName = patients.find(p => p.id === session.patientId)?.name;
       await updateSessionStatus(session.id, newStatus, user, patientName, session.status);
-      showToast('Estado actualizado. La venta permanece registrada en Área Reservada.');
+      showToast('Estado actualizado. El cobro permanece registrado en Caja.');
     } catch {
       showToast('No se pudo actualizar el estado.', 'error');
     }
@@ -373,12 +375,12 @@ const SessionsManager: React.FC = () => {
                 <AlertTriangle size={20} className="text-amber-600" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-800">Venta ya registrada</h3>
+                <h3 className="font-bold text-slate-800">Cobro ya registrado</h3>
                 <p className="text-sm text-slate-500 mt-1">
-                  Esta sesión ya tiene una venta registrada en el Área Reservada.
+                  Esta sesión ya tiene un cobro registrado en Caja.
                   ¿Seguro que deseas cambiar el estado a{' '}
                   <strong className="text-slate-700">"{pendingChange.newStatus}"</strong>?
-                  La venta <strong>no se eliminará</strong> automáticamente.
+                  El cobro <strong>no se anulará</strong> automáticamente.
                 </p>
               </div>
             </div>

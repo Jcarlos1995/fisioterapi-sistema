@@ -28,7 +28,7 @@ const BookingSystem: React.FC = () => {
     therapyType: 'Fisioterapia'
   });
 
-  // Catálogo único de servicios — compartido con Sesiones y Área Reservada
+  // Catálogo único de servicios — compartido con Sesiones y Caja
   const therapyOptions = THERAPY_TYPES;
 
   // ─── Mapa de ocupación: slot ISO normalizado → Set de servicios tomados ──────

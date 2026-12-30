@@ -13,7 +13,8 @@ import { useToast } from '../../context/ToastContext';
 import { SkeletonStatCards, SkeletonCharts } from '../../shared/components/SkeletonLoader';
 import { subscribeToCancellationNotifications, markNotificationRead, CancellationNotification } from './dashboardService';
 import { subscribeToTasksByDate, TherapyPatientTask } from '../daily-therapy/dailyTherapyService';
-import { subscribeToPacks, Sale } from '../sales/salesService';
+import { subscribeToPacks, subscribeToPackUses, Sale } from '../sales/salesService';
+import { isPackActive } from '../sales/caja';
 
 const MONTHS = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
 
@@ -91,18 +92,20 @@ const Dashboard: React.FC = () => {
   const therapyTotal = todayTasks.length;
   const therapyPct   = therapyTotal > 0 ? Math.round((therapyDone / therapyTotal) * 100) : null;
 
-  // Packs por vencer (solo admin/TI — el chip enlaza a Área Reservada)
+  // Packs por vencer (solo admin/TI — el chip enlaza a Caja)
   const [packs, setPacks] = useState<Sale[]>([]);
+  const [packUses, setPackUses] = useState<Sale[]>([]);
   useEffect(() => {
     if (!isAdminOrTI) return;
-    return subscribeToPacks(setPacks, (err) => console.error('[Dashboard] packs:', err));
+    const unsubPacks = subscribeToPacks(setPacks, (err) => console.error('[Dashboard] packs:', err));
+    const unsubUses  = subscribeToPackUses(setPackUses, (err) => console.error('[Dashboard] packUses:', err));
+    return () => { unsubPacks(); unsubUses(); };
   }, [isAdminOrTI]);
   const expiringPacks = useMemo(() =>
     packs.filter(p =>
-      p.validFrom && p.validTo && p.validFrom <= TODAY && p.validTo >= TODAY &&
-      daysUntil(p.validTo) <= 7
+      isPackActive(p, packUses, TODAY) && daysUntil(p.validTo!) <= 7
     ).length,
-    [packs]);
+    [packs, packUses]);
 
   // KPIs derivados del mes
   const prevMonthName  = MONTHS[(selectedMonth + 11) % 12];

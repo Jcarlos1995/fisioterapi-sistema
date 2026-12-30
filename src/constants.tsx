@@ -2,7 +2,7 @@
 import { TherapyType, SessionStatus } from './types';
 
 // Catálogo único de servicios de la clínica.
-// Lo usan: Sesiones (tipo de terapia), Área Reservada (ventas y precios)
+// Lo usan: Sesiones (tipo de terapia), Caja (cobros y precios)
 // y el portal de reservas online. OJO: el calendario de reservas permite
 // hasta 5 servicios simultáneos por slot — esta lista debe tener 5 ítems.
 export const THERAPY_TYPES: TherapyType[] = [
@@ -20,9 +20,9 @@ export const SESSION_STATUSES: SessionStatus[] = [
   'Pagada'
 ];
 
-// Instrumentos / equipos de la clínica. Se les pone precio en Área Reservada
-// (columna "Instrumentos") y se pueden registrar en una venta para dejar
-// constancia de qué equipo se usó con el paciente. Lista fija.
+// Instrumentos / equipos de la clínica. Van incluidos en la sesión:
+// en Caja se anotan en el ticket sin cobrarse, para dejar constancia de qué
+// equipo se usó con el paciente. Lista fija.
 export const INSTRUMENTS = [
   'TENS',
   'Ondas Rusas',

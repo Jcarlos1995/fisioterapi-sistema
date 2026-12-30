@@ -16,6 +16,7 @@ import { subscribeToPatients, createPatient, updatePatient, deletePatient } from
 import { subscribeToProfessionals } from '../professionals/professionalsService';
 import { fetchSessionsByPatient, fetchActivePatientIdsSince } from '../sessions/sessionsService';
 import { fetchSalesByPatient, Sale } from '../sales/salesService';
+import { isPackActive } from '../sales/caja';
 import { fetchPatientTasksForDates, TherapyPatientTask } from '../daily-therapy/dailyTherapyService';
 import { SkeletonHeader, SkeletonSearchBar, SkeletonTableRows } from '../../shared/components/SkeletonLoader';
 
@@ -264,8 +265,7 @@ const PatientsManager: React.FC = () => {
 
   const activePack = useMemo(() =>
     (expData?.sales ?? []).find(s =>
-      !s.validOnlyToday && s.validFrom && s.validTo &&
-      s.validFrom <= TODAY && s.validTo >= TODAY
+      isPackActive(s, expData?.sales ?? [], TODAY)
     ) ?? null,
     [expData]);
 

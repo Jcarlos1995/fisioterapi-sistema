@@ -2,11 +2,13 @@
 import { User } from 'firebase/auth';
 import {
   collection, addDoc, doc, updateDoc, deleteDoc,
-  onSnapshot, getDocs, query, where, getDoc, Unsubscribe,
+  onSnapshot, getDocs, query, where, getDoc, setDoc, Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { Session, Patient } from '../../types';
 import { writeAuditLog } from '../../shared/utils/auditLogger';
+import { buildSale, findPackFor, limaToday, packServiceOf, sessionSaleId } from '../sales/caja';
+import { fetchSalesByPatient } from '../sales/salesService';
 
 /**
  * Escucha las sesiones de HOY en adelante (la agenda vigente).
@@ -41,6 +43,20 @@ export function subscribeToSessionsByMonth(
       where('date', '>=', `${yearMonth}-01`),
       where('date', '<=', `${yearMonth}-31`),
     ),
+    (snap) => onData(snap.docs.map(d => ({ id: d.id, ...d.data() }) as Session)),
+    onError,
+  );
+}
+
+/** Escucha las sesiones entre dos fechas (para la Caja). */
+export function subscribeToSessionsByRange(
+  from: string,
+  to: string,
+  onData:  (sessions: Session[]) => void,
+  onError: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'sessions'), where('date', '>=', from), where('date', '<=', to)),
     (snap) => onData(snap.docs.map(d => ({ id: d.id, ...d.data() }) as Session)),
     onError,
   );
@@ -87,28 +103,37 @@ interface AutoSaleParams {
   staffName:     string;
 }
 
-/** Crea la venta automática al marcar una sesión como Pagada. */
+/**
+ * Crea el cobro automático al marcar una sesión como Pagada. Si el paciente
+ * tiene un pack vigente para ese servicio, descuenta una sesión en vez de cobrar.
+ */
 export async function createAutoSale({
   session, patients, servicePrices, user, staffName,
-}: AutoSaleParams): Promise<void> {
+}: AutoSaleParams): Promise<'pack' | 'sale'> {
   const patient = patients.find(p => p.id === session.patientId);
-  const price   = servicePrices[session.therapyType] ?? 0;
-  await addDoc(collection(db, 'sales'), {
-    type:           'service',
-    sessionId:      session.id,
-    patientId:      session.patientId,
-    patientName:    patient?.name || 'Paciente',
-    itemName:       session.therapyType,
-    unitPrice:      price,
-    qty:            1,
-    total:          price,
-    date:           session.date,
-    validOnlyToday: true,
-    notes:          'Venta registrada automáticamente al marcar como Pagada.',
-    createdAt:      new Date().toISOString(),
-    createdByUid:   user?.uid ?? '',
-    createdByName:  staffName,
+  const today   = limaToday();
+  const history = await fetchSalesByPatient(session.patientId);
+  const pack    = findPackFor(history, history, session.patientId, [session.therapyType], today);
+  const id      = sessionSaleId(session.id);
+  const { id: _id, ...sale } = buildSale(id, {
+    patientId:     session.patientId,
+    patientName:   patient?.name || 'Paciente',
+    session,
+    lines: [{
+      kind: 'service', name: session.therapyType,
+      unitPrice: servicePrices[session.therapyType] ?? 0, qty: 1,
+    }],
+    equipment:     [],
+    discount:      0,
+    notes:         'Registrado automáticamente al marcar la cita como Pagada.',
+    date:          session.date,
+    createdAt:     new Date().toISOString(),
+    createdByUid:  user?.uid ?? '',
+    createdByName: staffName,
+    ...(pack ? { activePackId: pack.id, activePackService: packServiceOf(pack) } : {}),
   });
+  await setDoc(doc(db, 'sales', id), sale);
+  return pack ? 'pack' : 'sale';
 }
 
 /** Actualiza el estado de una sesión. */

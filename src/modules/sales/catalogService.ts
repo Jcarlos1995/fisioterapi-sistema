@@ -3,17 +3,22 @@
 // instrumentos base viven en código (constants.tsx); esta colección guarda
 // solo los ítems adicionales que se registran desde la app.
 import {
-  collection, addDoc, doc, deleteDoc, onSnapshot, query, Unsubscribe,
+  collection, addDoc, doc, updateDoc, deleteDoc, onSnapshot, query, Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 
-export type CatalogKind = 'service' | 'instrument';
+export type CatalogKind = 'service' | 'instrument' | 'pack';
 
 export interface CatalogItem {
   id: string;
   name: string;
   kind: CatalogKind;
   createdAt: string;
+  // Solo packs
+  service?: string;
+  sessions?: number;
+  validDays?: number;
+  price?: number;
 }
 
 /** Escucha en tiempo real los ítems del catálogo. */
@@ -35,6 +40,23 @@ export async function addCatalogItem(name: string, kind: CatalogKind): Promise<v
     kind,
     createdAt: new Date().toISOString(),
   });
+}
+
+/** Crea un pack de sesiones vendible. */
+export async function addPackOffer(
+  pack: { name: string; service: string; sessions: number; validDays: number; price: number },
+): Promise<void> {
+  await addDoc(collection(db, 'catalogItems'), {
+    ...pack,
+    name: pack.name.trim(),
+    kind: 'pack',
+    createdAt: new Date().toISOString(),
+  });
+}
+
+/** Cambia el precio de un pack (no afecta a los ya vendidos). */
+export async function updatePackPrice(id: string, price: number): Promise<void> {
+  await updateDoc(doc(db, 'catalogItems', id), { price });
 }
 
 /** Elimina un ítem del catálogo (no borra su precio guardado en servicePrices). */

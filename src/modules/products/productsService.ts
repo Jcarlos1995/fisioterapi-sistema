@@ -36,6 +36,11 @@ export async function adjustStock(id: string, currentStock: number, delta: numbe
   await updateDoc(doc(db, 'products', id), { stock: newStock });
 }
 
+/** Cambia el precio de un producto. */
+export async function updateProductPrice(id: string, price: number): Promise<void> {
+  await updateDoc(doc(db, 'products', id), { price });
+}
+
 /** Elimina un producto. */
 export async function deleteProduct(id: string): Promise<void> {
   await deleteDoc(doc(db, 'products', id));

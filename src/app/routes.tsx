@@ -42,6 +42,6 @@ export const APP_ROUTES: AppRouteConfig[] = [
   { path: '/sessions',      label: 'Sesiones',       icon: <CalendarDays size={20} />,    component: SessionsManager,      access: 'all'       },
   { path: '/stories',       label: 'Historias',      icon: <BookOpen size={20} />,        component: Stories,              access: 'all'       },
   { path: '/daily-therapy', label: 'Terapia Diaria', icon: <ClipboardList size={20} />,  component: DailyTherapy,         access: 'all'       },
-  { path: '/sales-area',    label: 'Área Reservada', icon: <BadgeDollarSign size={20} />, component: SalesArea,            access: 'adminOrTI' },
+  { path: '/sales-area',    label: 'Caja',           icon: <BadgeDollarSign size={20} />, component: SalesArea,            access: 'adminOrTI' },
   { path: '/events',        label: 'Eventos',        icon: <Radio size={20} />,           component: EventsManager,        access: 'ti'        },
 ];
