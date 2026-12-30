@@ -2,94 +2,163 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Datos clínicos: solo usuarios autenticados
-    match /patients/{id} {
-      allow read, write: if request.auth != null;
+    // ─── Roles ────────────────────────────────────────────────────────────────
+    // Tener una cuenta NO da acceso: hace falta un rol asignado por TI en
+    // userRoles/{uid} y no estar desactivado (active == false).
+    // Una cuenta sin documento o con role null no puede leer datos internos.
+    function roleData() {
+      return get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data;
     }
 
-    match /professionals/{id} {
-      allow read, write: if request.auth != null;
+    function hasRole(roles) {
+      return request.auth != null
+        && roleData().get('active', true) != false
+        && roleData().get('role', null) in roles;
+    }
+
+    function isTI()        { return hasRole(['ti']); }
+    function isAdminOrTI() { return hasRole(['ti', 'admin']); }
+    // Puede modificar datos. Los permisos finos del operador (add/edit/delete
+    // por módulo) se aplican en la interfaz: viven en professionals, indexados
+    // por email, y las reglas no pueden hacer esa consulta.
+    function isEditor()    { return hasRole(['ti', 'admin', 'operador']); }
+    // Cualquier miembro del equipo, incluido el de solo lectura
+    function isStaff()     { return hasRole(['ti', 'admin', 'operador', 'viewer']); }
+
+    // Campos que cambian en una actualización
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ─── Usuarios y roles ─────────────────────────────────────────────────────
+    match /userRoles/{uid} {
+      allow get:  if request.auth != null && (request.auth.uid == uid || isTI());
+      allow list: if isTI();
+
+      // Primer inicio de sesión (AuthContext): cada cuenta solo puede crear su
+      // propio documento, siempre SIN rol. El rol lo asigna TI después.
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email', 'role', 'active', 'createdAt'])
+        && request.resource.data.role == null
+        && request.resource.data.active == true
+        && request.resource.data.email == request.auth.token.get('email', '');
+
+      allow update, delete: if isTI();
+    }
+
+    // ─── Datos clínicos ───────────────────────────────────────────────────────
+    match /patients/{id} {
+      allow read:  if isStaff();
+      allow write: if isEditor();
     }
 
     match /sessions/{id} {
-      allow read, write: if request.auth != null;
+      allow read:  if isStaff();
+      allow write: if isEditor();
+    }
+
+    // 'permissions' define lo que puede hacer cada operador: solo TI lo toca.
+    // El email enlaza al operador con sus permisos, así que un operador
+    // tampoco puede cambiarlo (heredaría los permisos de otro).
+    match /professionals/{id} {
+      allow read:   if isStaff();
+      allow create: if isTI()
+        || (isEditor() && !('permissions' in request.resource.data));
+      allow update: if isTI()
+        || (isAdminOrTI() && !changedKeys().hasAny(['permissions']))
+        || (isEditor() && !changedKeys().hasAny(['permissions', 'email']));
+      allow delete: if isEditor();
     }
 
     match /products/{id} {
-      allow read, write: if request.auth != null;
+      allow read:  if isStaff();
+      allow write: if isEditor();
     }
 
-    match /userRoles/{id} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Stories: lectura pública (landing las muestra), escritura autenticada
+    // ─── Contenido que consume la landing ─────────────────────────────────────
+    // Stories: lectura pública (testimonios), escritura del equipo
     match /stories/{id} {
       allow read:  if true;
-      allow write: if request.auth != null;
+      allow write: if isEditor();
     }
 
-    // Config del panel (ej: liveEvent): lectura pública (landing la consume),
-    // escritura solo para staff autenticado (EventsManager en el panel).
+    // Config del panel (ej: liveEvent): lectura pública, escritura solo TI
+    // (el módulo Eventos es exclusivo de TI).
     match /config/{docId} {
       allow read:  if true;
-      allow write: if request.auth != null;
+      allow write: if isTI();
     }
 
-    // Rate limiting: solo el Admin SDK (Cloud Functions) puede escribir aquí
+    // ─── Terapia diaria ───────────────────────────────────────────────────────
+    // Plantilla global de tareas: la gestionan admin y TI
+    match /therapyTasks/{id} {
+      allow read:  if isStaff();
+      allow write: if isAdminOrTI();
+    }
+
+    // Registro diario por paciente: admin y TI asignan/retiran tareas;
+    // el operador solo puede marcarlas como hechas o pendientes.
+    match /therapyPatientTasks/{id} {
+      allow read: if isStaff();
+      allow create, delete: if isAdminOrTI();
+      allow update: if isAdminOrTI()
+        || (isEditor() && changedKeys().hasOnly(
+              ['done', 'completedAt', 'completedByUid', 'completedByName']));
+    }
+
+    // ─── Área Reservada ───────────────────────────────────────────────────────
+    // Precios: el equipo los lee para la venta automática al marcar "Pagada"
+    match /servicePrices/{id} {
+      allow read:  if isStaff();
+      allow write: if isAdminOrTI();
+    }
+
+    match /catalogItems/{id} {
+      allow read:  if isStaff();
+      allow write: if isAdminOrTI();
+    }
+
+    // Ventas: el operador solo crea la venta automática ligada a una sesión.
+    // La lectura es de todo el equipo porque Dashboard muestra los packs y
+    // Sesiones comprueba si la cita ya tiene venta.
+    match /sales/{id} {
+      allow read:   if isStaff();
+      allow create: if isAdminOrTI()
+        || (isEditor()
+            && request.resource.data.get('sessionId', null) is string
+            && request.resource.data.get('createdByUid', null) == request.auth.uid);
+      allow update, delete: if isAdminOrTI();
+    }
+
+    // ─── Escritos por Cloud Functions (Admin SDK) ─────────────────────────────
+    match /cancellationNotifications/{id} {
+      allow read:  if isStaff();
+      allow write: if false;
+    }
+
     match /bookingRateLimits/{id} {
       allow read, write: if false;
     }
 
-    // Notificaciones de cancelación: lectura solo staff autenticado.
-    // Escritura únicamente por Admin SDK desde Cloud Functions.
-    match /cancellationNotifications/{id} {
-      allow read: if request.auth != null;
-      allow write: if false;
-    }
-
-    // Rate limiting del login del portal de pacientes (solo Admin SDK).
     match /patientLoginRateLimits/{id} {
       allow read, write: if false;
     }
 
-    // Plantilla global de tareas (permanente): solo staff autenticado
-    match /therapyTasks/{id} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Registro diario de tareas por paciente: solo staff autenticado
-    match /therapyPatientTasks/{id} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Precios de servicios: solo staff autenticado
-    match /servicePrices/{id} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Catálogo de servicios/instrumentos vendibles agregados desde el gestor
-    // de precios (Área Reservada): solo staff autenticado
-    match /catalogItems/{id} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Registro de ventas: solo staff autenticado
-    match /sales/{id} {
-      allow read, write: if request.auth != null;
-    }
-
     // Colección legacy — se mantiene por compatibilidad histórica
     match /therapyLogs/{id} {
-      allow read: if request.auth != null;
+      allow read:  if isStaff();
       allow write: if false;
     }
 
-    // Logs de auditoría (Ley 29733): solo staff autenticado puede leer y crear.
-    // Nunca se actualiza ni elimina desde el cliente (inmutables).
+    // ─── Auditoría (Ley 29733) ────────────────────────────────────────────────
+    // Cada quien registra solo sus propias acciones, con la hora del servidor.
+    // Nadie los modifica ni elimina desde el cliente (inmutables).
     match /auditLogs/{id} {
-      allow read:          if request.auth != null;
-      allow create:        if request.auth != null;
+      allow read:   if isAdminOrTI();
+      allow create: if isStaff()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.timestamp == request.time;
       allow update, delete: if false;
     }
 
